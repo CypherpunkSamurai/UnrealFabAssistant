@@ -52,21 +52,35 @@
                 }
                 await wait(remaining)
             }
-            // Fab 会轮换 fab_csrftoken：每次发送前重读 Cookie 当前值，不用启动时缓存的旧 token。
+            // 与 Fab 客户端一致：mutation 发送前若 Cookie 里没有 token，先 GET /i/csrf 铸造（GET 不铸造）。
+            const isMutation = !["GET", "HEAD"].includes((options.method ?? "GET").toUpperCase())
+            if (isMutation && !getCookie("fab_csrftoken")) {
+                await fetch("https://www.fab.com/i/csrf", {
+                    credentials: "include",
+                    headers: { accept: "application/json, text/plain, */*", "x-requested-with": "XMLHttpRequest" }
+                })
+            }
+            // Fab 会轮换 fab_csrftoken：每次发送前重读 Cookie 当前值，不用启动时缓存的旧 token；
+            // Cookie 仍为空时发送 Fab 客户端同款兜底值 skfb-no-token，而不是猜测的旧 token。
             const headers = { accept: "application/json, text/plain, */*", ...options.headers }
             const freshToken = getCookie("fab_csrftoken")
-            if (freshToken && headers["x-csrftoken"]) headers["x-csrftoken"] = freshToken
+            if ("x-csrftoken" in headers) headers["x-csrftoken"] = freshToken || "skfb-no-token"
             const response = await fetch(url, { ...options, headers })
             if (response.ok) return response
 
             // token 已过期时下一轮会重读 Cookie；最多重试两次，仍失败按登录失效处理。
-            if ((response.status === 401 || response.status === 403) && headers["x-csrftoken"] && authRetries < 2) {
+            if ((response.status === 401 || response.status === 403) && "x-csrftoken" in headers && freshToken && authRetries < 2) {
                 authRetries++
                 continue
             }
 
             if (response.status !== 429) {
-                throw new Error(`Fab returned HTTP ${response.status}`)
+                let detail = ""
+                if (response.status === 401) {
+                    // Fab 客户端同款判定：401 且 code=logged_out 表示会话已失效。
+                    try { detail = (await response.clone().json())?.code ?? "" } catch { detail = "" }
+                }
+                throw new Error(`Fab returned HTTP ${response.status}${detail === "logged_out" ? " (code: logged_out)" : ""}`)
             }
 
             // 本地退避最多 5 分钟。Fab 给出更长的 Retry-After 时，按它的要求等待。
@@ -102,7 +116,7 @@
         const body = new FormData()
         body.set("offer_id", offerId)
         const response = await fetchFab("add-to-library", `https://www.fab.com/i/listings/${uid}/add-to-library`, {
-            headers: { "x-csrftoken": token, "x-requested-with": "XMLHttpRequest" },
+            headers: { "x-csrftoken": token, "x-requested-with": "XMLHttpRequest", "accept-language": "en" },
             body,
             method: "POST"
         })
@@ -159,7 +173,7 @@
 
     const getPreferencesApi = async () => {
         const response = await fetchFab("preferences", "https://www.fab.com/i/users/context", {
-            headers: { "x-csrftoken": getCookie("fab_csrftoken"), "x-requested-with": "XMLHttpRequest" },
+            headers: { "x-csrftoken": getCookie("fab_csrftoken") || "skfb-no-token", "x-requested-with": "XMLHttpRequest" },
             credentials: "include"
         })
         const preferences = findPreferences(await response.json())
@@ -169,7 +183,8 @@
 
     const setPreferencesApi = async (preferences) => {
         await fetchFab("preferences", "https://www.fab.com/i/users/me/preferences", {
-            headers: { "x-csrftoken": getCookie("fab_csrftoken"), "x-requested-with": "XMLHttpRequest", "content-type": "application/json" },
+            // mutation 的 Accept-Language 与 Fab 客户端一致固定为 en。
+            headers: { "x-csrftoken": getCookie("fab_csrftoken") || "skfb-no-token", "x-requested-with": "XMLHttpRequest", "content-type": "application/json", "accept-language": "en" },
             body: JSON.stringify(preferences),
             method: "PATCH",
             credentials: "include"
@@ -180,11 +195,10 @@
     console.log("⭐ Powered by https://github.com/RyensX/UnrealFabAssistant")
 
     console.log("-> Checking User Info...")
-    // 从 Cookie 读取入库请求所需的 CSRF token。
+    // token 由每次请求时重读 Cookie、mutation 前按 Fab 客户端规则经 /i/csrf 铸造，
+    // 启动时缺 token 不再直接退出；未登录时后续请求会以 401 (code: logged_out) 明确停机。
     const csrftoken = getCookie("fab_csrftoken")
-    if (!csrftoken) {
-        return console.error("-> Error: cannot find csrftoken. Please login again.")
-    }
+    if (!csrftoken) console.log("-> No fab_csrftoken cookie yet; mutations will mint one via /i/csrf like Fab's client.")
 
     // 用 Fab 自带的 showMyLibraryProducts=false 只扫描未入库商品：搜索结果直接不含已入库的，
     // 无需再逐页请求 listings-states。偏好是账号级持久设置，保存原值，扫描全部结束后再恢复；
