@@ -40,6 +40,7 @@
     // 同源请求由浏览器携带 Cookie，HTTP 错误交由调用方处理。
     const fetchFab = async (endpoint, url, options = {}) => {
         let backoff = INITIAL_BACKOFF_MS
+        let authRetries = 0
         while (true) {
             // 并发任务错开发送时间，并共用限流暂停时间。
             while (true) {
@@ -51,11 +52,18 @@
                 }
                 await wait(remaining)
             }
-            const response = await fetch(url, {
-                ...options,
-                headers: { accept: "application/json, text/plain, */*", ...options.headers }
-            })
+            // Fab 会轮换 fab_csrftoken：每次发送前重读 Cookie 当前值，不用启动时缓存的旧 token。
+            const headers = { accept: "application/json, text/plain, */*", ...options.headers }
+            const freshToken = getCookie("fab_csrftoken")
+            if (freshToken && headers["x-csrftoken"]) headers["x-csrftoken"] = freshToken
+            const response = await fetch(url, { ...options, headers })
             if (response.ok) return response
+
+            // token 已过期时下一轮会重读 Cookie；最多重试两次，仍失败按登录失效处理。
+            if ((response.status === 401 || response.status === 403) && headers["x-csrftoken"] && authRetries < 2) {
+                authRetries++
+                continue
+            }
 
             if (response.status !== 429) {
                 throw new Error(`Fab returned HTTP ${response.status}`)
@@ -288,6 +296,11 @@
         } catch (error) {
             interrupted++
             console.error(`${name} scan stopped: ${error?.message ?? error}`)
+            // 登录失效会让每个分类都吃 401，直接停机并提示重新登录，不再逐个分类重复失败。
+            if (error?.message?.includes("HTTP 401")) {
+                console.error("-> Error: Fab session expired. Sign in to Fab again, then run again.")
+                break
+            }
         }
     }
 

@@ -13,7 +13,7 @@ Automatically add all free resources from Fab to your account.(You can run it on
 2. Paste the following link in **Install from URL** to import.
 3. Open [Fab](https://www.fab.com/) or the [Quixel Megascans seller page](https://www.fab.com/sellers/Quixel%20Megascans) and sign in. In the lower-right panel, click **Start work** for the standard scan or **Add Quixel Megascans** below it to add only that seller's free assets.
 ```javascript
-https://raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/heads/main/tampermonkey.js
+https://raw.githubusercontent.com/CypherpunkSamurai/UnrealFabAssistant/refs/heads/main/tampermonkey.js
 ```
 
 #### Method 2
@@ -23,7 +23,7 @@ https://raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/heads/main/tamp
 ```javascript
 (async () => {
     const mode = 'all';
-    const response = await fetch('https://raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/heads/main/run.js');
+    const response = await fetch('https://raw.githubusercontent.com/CypherpunkSamurai/UnrealFabAssistant/refs/heads/main/run.js');
     if (!response.ok) throw new Error(`Could not download run.js (HTTP ${response.status})`);
     const source = await response.text();
     if (mode === 'quixel-megascans' && !source.startsWith('// UnrealFabAssistant supports quixel-megascans')) {

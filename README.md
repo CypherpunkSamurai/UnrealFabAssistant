@@ -13,12 +13,12 @@
 2. 在**从URL安装**中粘贴以下链接导入
 3. 打开 [Fab](https://www.fab.com/) 或 [Quixel Megascans 卖家页](https://www.fab.com/sellers/Quixel%20Megascans) 并登录。在右下角小窗点击 **Start work** 启动常规入库，或点击下方的 **Add Quixel Megascans** 单独入库该卖家的免费资产。
 ```javascript
-https://raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/heads/main/tampermonkey.js
+https://raw.githubusercontent.com/CypherpunkSamurai/UnrealFabAssistant/refs/heads/main/tampermonkey.js
 ```
 
 如果无法访问魔法网络，可以用下方链接（更新可能有延迟）
 ```javascript
-https://gh-proxy.com/raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/heads/main/tampermonkey.js
+https://gh-proxy.com/raw.githubusercontent.com/CypherpunkSamurai/UnrealFabAssistant/refs/heads/main/tampermonkey.js
 ```
 
 #### 方式2
@@ -28,7 +28,7 @@ https://gh-proxy.com/raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/he
 ```javascript
 (async () => {
     const mode = 'all';
-    const response = await fetch('https://raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/heads/main/run.js');
+    const response = await fetch('https://raw.githubusercontent.com/CypherpunkSamurai/UnrealFabAssistant/refs/heads/main/run.js');
     if (!response.ok) throw new Error(`下载 run.js 失败（HTTP ${response.status}）`);
     const source = await response.text();
     if (mode === 'quixel-megascans' && !source.startsWith('// UnrealFabAssistant supports quixel-megascans')) {
@@ -44,7 +44,7 @@ https://gh-proxy.com/raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/he
 如果无法访问 GitHub，可以把上面代码中的下载地址换成下方代理地址。代理更新可能有延迟。
 
 ```text
-https://gh-proxy.com/raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/heads/main/run.js
+https://gh-proxy.com/raw.githubusercontent.com/CypherpunkSamurai/UnrealFabAssistant/refs/heads/main/run.js
 ```
 
 #### 方式3

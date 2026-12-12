@@ -1,9 +1,11 @@
 // ==UserScript==
 // @name         UnrealFabAssistant
 // @namespace    http://tampermonkey.net/
-// @version      1.2
+// @version      1.2.1
 // @description  UnrealFabAssistan油猴脚本
 // @author       https://github.com/RyensX/UnrealFabAssistant
+// @updateURL    https://raw.githubusercontent.com/CypherpunkSamurai/UnrealFabAssistant/refs/heads/main/tampermonkey.js
+// @downloadURL  https://raw.githubusercontent.com/CypherpunkSamurai/UnrealFabAssistant/refs/heads/main/tampermonkey.js
 // @match        https://www.fab.com/
 // @match        https://www.fab.com/*-*/
 // @match        https://www.fab.com/sellers/Quixel%20Megascans
@@ -186,7 +188,7 @@
             overlay.remove();
 
             try {
-                const response = await fetch('https://raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/heads/main/run.js');
+                const response = await fetch('https://raw.githubusercontent.com/CypherpunkSamurai/UnrealFabAssistant/refs/heads/main/run.js');
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 const script = document.createElement('script');
                 script.dataset.runMode = runMode;
