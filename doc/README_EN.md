@@ -42,7 +42,7 @@ https://raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/heads/main/tamp
 3. Press F12 and switch to the Console tab. To add only Quixel Megascans assets, first run `window.unrealFabAssistantMode = 'quixel-megascans'`.
 4. Paste the code you copied, press Enter, and wait for the completion log.
 
-The Method 3 setting applies to the next run only. Quixel Megascans mode scans every page of the seller's free assets and skips items already in your library.
+The Method 3 setting applies to the next run only. Quixel Megascans mode scans every page of the seller's free assets and skips items already in your library. At startup the script temporarily sets the Fab preference `showMyLibraryProducts` to false so search only returns listings not in your library, and restores the original value when the run ends; if setting the preference fails, it falls back to checking library state page by page.
 
 ### Automatic retries after rate limiting
 

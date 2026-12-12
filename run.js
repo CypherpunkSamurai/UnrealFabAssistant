@@ -18,7 +18,7 @@
     const MAX_CONCURRENT_LISTINGS = 3
     const INITIAL_BACKOFF_MS = 30000
     const MAX_BACKOFF_MS = 5 * 60 * 1000
-    const rateLimitCounts = { search: 0, states: 0, details: 0, "add-to-library": 0 }
+    const rateLimitCounts = { search: 0, states: 0, details: 0, preferences: 0, "add-to-library": 0 }
     let nextRequestAt = 0
     let rateLimitedUntil = 0
     const wait = async ms => {
@@ -127,6 +127,47 @@
         return new Map(data.map(item => [item.uid, item.acquired]))
     }
 
+    /**
+     * 在账号上下文中递归查找包含 showMyLibraryProducts 的偏好对象。
+     * GET /i/users/me/preferences 是 PATCH-only（405），Fab 自己的设置页从 context 读取偏好。
+     */
+    const findPreferences = (value) => {
+        if (!value || typeof value !== "object") return null
+        if ("showMyLibraryProducts" in value) return value
+        for (const child of Object.values(value)) {
+            const found = findPreferences(child)
+            if (found) return found
+        }
+        return null
+    }
+
+    // PATCH 发送完整偏好对象，与 Fab 设置页一致：其余字段保持原值，只改 showMyLibraryProducts。
+    const toPreferencesBody = (preferences, showMyLibraryProducts) => ({
+        showAiContent: preferences.showAiContent ?? true,
+        showMyLibraryProducts,
+        hideUnavailableContent: preferences.hideUnavailableContent ?? true,
+        matureContentDisplay: preferences.matureContentDisplay ?? "show"
+    })
+
+    const getPreferencesApi = async () => {
+        const response = await fetchFab("preferences", "https://www.fab.com/i/users/context", {
+            headers: { "x-csrftoken": getCookie("fab_csrftoken"), "x-requested-with": "XMLHttpRequest" },
+            credentials: "include"
+        })
+        const preferences = findPreferences(await response.json())
+        if (!preferences) throw new Error("Fab did not return user preferences.")
+        return preferences
+    }
+
+    const setPreferencesApi = async (preferences) => {
+        await fetchFab("preferences", "https://www.fab.com/i/users/me/preferences", {
+            headers: { "x-csrftoken": getCookie("fab_csrftoken"), "x-requested-with": "XMLHttpRequest", "content-type": "application/json" },
+            body: JSON.stringify(preferences),
+            method: "PATCH",
+            credentials: "include"
+        })
+    }
+
     console.log("⭐ UnrealFabAssistant: Automatically add all free resources from Fab to your account")
     console.log("⭐ Powered by https://github.com/RyensX/UnrealFabAssistant")
 
@@ -136,6 +177,28 @@
     if (!csrftoken) {
         return console.error("-> Error: cannot find csrftoken. Please login again.")
     }
+
+    // 用 Fab 自带的 showMyLibraryProducts=false 只扫描未入库商品：搜索结果直接不含已入库的，
+    // 无需再逐页请求 listings-states。偏好是账号级持久设置，保存原值，扫描全部结束后再恢复；
+    // 设置或验证失败时回退逐页入库状态检查，恢复失败时明确提示用户手动改回。
+    let hideLibraryProducts = false
+    let restorePreferences = null
+    try {
+        const originalPreferences = await getPreferencesApi()
+        if (originalPreferences.showMyLibraryProducts !== false) {
+            await setPreferencesApi(toPreferencesBody(originalPreferences, false))
+            // PATCH 已发出：无论后面的验证成功与否，都要按原值恢复。
+            restorePreferences = () => setPreferencesApi(toPreferencesBody(originalPreferences, originalPreferences.showMyLibraryProducts ?? true))
+        }
+        const appliedPreferences = await getPreferencesApi()
+        hideLibraryProducts = appliedPreferences.showMyLibraryProducts === false
+    } catch (error) {
+        console.warn(`Could not disable showMyLibraryProducts (${error?.message ?? error}); falling back to per-listing library state checks.`)
+        hideLibraryProducts = false
+    }
+    console.log(hideLibraryProducts
+        ? "-> Filtering to listings not in your library (showMyLibraryProducts=false)."
+        : "-> Library filter unavailable; checking each listing's library state instead.")
 
     console.log("-> Start Process Items...")
     const startedAt = performance.now()
@@ -147,8 +210,9 @@
         }))
     }
     reportProgress()
-    // 常规快速模式连续 3 页未成功入库即停止，适合按时间倒序查看新资产。
-    // Quixel Megascans 专用模式始终扫描全部结果页。
+    // 常规快速模式仅在偏好过滤不可用（回退逐页状态检查）时生效：连续 3 页未成功入库即停止，
+    // 适合按时间倒序查看新资产。启用 showMyLibraryProducts=false 后结果页只含未入库商品，
+    // 不存在“已入库页”，扫描到结果耗尽为止。Quixel Megascans 专用模式始终扫描全部结果页。
     const MAX_EMPTY_PAGE = 3
     const countMap = {}
     let itemFailures = 0
@@ -176,19 +240,25 @@
             const [cursor, uids] = await getItemsApi(nextPage, url)
             nextPage = cursor
             console.log(`${name} page ${currentPageIndex++}, ${uids.length} listings`)
-            // 先批量检查入库状态，已入库的商品跳过，保留账号现有的许可。
-            const states = await listingsStateApi(csrftoken, uids)
             const countBeforePage = countMap[name]
             const reportListingError = (uid, error) => {
                 itemFailures++
                 console.error(`${name}: ${uid} failed: ${error?.message ?? error}`)
             }
-            const pending = [...new Set(uids)].filter(uid => {
-                const acquired = states.get(uid)
-                if (acquired === false) return true
-                if (acquired !== true) reportListingError(uid, "Fab did not return a library state.")
-                return false
-            })
+            // 已启用 showMyLibraryProducts=false 时搜索结果只含未入库商品，直接处理；
+            // 偏好不可用时才回退：批量检查入库状态，已入库的跳过，保留账号现有的许可。
+            let pending
+            if (hideLibraryProducts) {
+                pending = [...new Set(uids)]
+            } else {
+                const states = await listingsStateApi(csrftoken, uids)
+                pending = [...new Set(uids)].filter(uid => {
+                    const acquired = states.get(uid)
+                    if (acquired === false) return true
+                    if (acquired !== true) reportListingError(uid, "Fab did not return a library state.")
+                    return false
+                })
+            }
             const remainingListings = pending.values()
             // 一个任务完成就取下一件商品，其他任务可以继续执行。
             const worker = async () => {
@@ -208,7 +278,7 @@
             }
             await Promise.all(Array.from({ length: Math.min(MAX_CONCURRENT_LISTINGS, pending.length) }, worker))
             emptyPages = countMap[name] === countBeforePage ? emptyPages + 1 : 0
-        } while (nextPage && (quixelOnly || !fastMode || emptyPages < MAX_EMPTY_PAGE))
+        } while (nextPage && (quixelOnly || hideLibraryProducts || !fastMode || emptyPages < MAX_EMPTY_PAGE))
     }
     // 逐个扫描分类，当前分类完成后再扫描下一个。
     let interrupted = 0
@@ -218,6 +288,15 @@
         } catch (error) {
             interrupted++
             console.error(`${name} scan stopped: ${error?.message ?? error}`)
+        }
+    }
+
+    if (restorePreferences) {
+        try {
+            await restorePreferences()
+            console.log("-> Restored your Fab preferences (showMyLibraryProducts).")
+        } catch (error) {
+            console.warn(`Could not restore showMyLibraryProducts (${error?.message ?? error}). Re-enable "Show my library products" in your Fab settings manually.`)
         }
     }
 

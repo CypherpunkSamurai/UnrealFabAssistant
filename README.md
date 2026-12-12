@@ -53,7 +53,7 @@ https://gh-proxy.com/raw.githubusercontent.com/RyensX/UnrealFabAssistant/refs/he
 3. 点击 F12 打开调试工具并切换到控制台（Console）。只入库 Quixel Megascans 时，先执行 `window.unrealFabAssistantMode = 'quixel-megascans'`。
 4. 粘贴刚才复制的代码，然后回车并等待日志打印结束。
 
-方式 3 的 Quixel Megascans 设置仅用于下一次运行。单独入库模式会扫描该卖家的全部免费资产结果页，跳过已入库的商品。
+方式 3 的 Quixel Megascans 设置仅用于下一次运行。单独入库模式会扫描该卖家的全部免费资产结果页，跳过已入库的商品。运行开始时脚本会临时把 Fab 偏好 `showMyLibraryProducts` 设为 false，使搜索只返回未入库的商品，运行结束后再恢复原值；偏好设置失败时回退为逐页检查入库状态。
 
 ### 自动处理限流
 
